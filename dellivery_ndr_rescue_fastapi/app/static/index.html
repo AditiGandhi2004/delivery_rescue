@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Dellivery NDR Rescue — WhatsApp Simulator</title>
+  <style>
+    body { margin:0; font-family: system-ui, -apple-system, sans-serif; background:#0b1220; color:#e2e8f0; }
+    .wrap { max-width: 780px; margin: 24px auto; padding: 16px; }
+    header { display:flex; justify-content:space-between; align-items:center; margin-bottom:14px; }
+    a { color:#60a5fa; text-decoration:none; font-weight:600; }
+    .card { background:#0f172a; border:1px solid #1e293b; border-radius:12px; padding:14px; margin-bottom:12px; }
+    .row { display:flex; gap:8px; flex-wrap:wrap; }
+    input, select, button { padding:9px 12px; border-radius:8px; border:1px solid #334155; background:#0b1220; color:#f8fafc; }
+    button { background:#059669; border-color:#10b981; cursor:pointer; font-weight:600; }
+    .chat { height: 380px; overflow-y:auto; display:flex; flex-direction:column; gap:8px; padding:10px; background:#090f1d; border-radius:10px; border:1px solid #1e293b; }
+    .msg { max-width:80%; padding:10px 12px; border-radius:10px; line-height:1.4; }
+    .assistant { background:#065f46; align-self:flex-start; }
+    .customer { background:#1e293b; align-self:flex-end; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <h2>Dellivery NDR Rescue — Customer Chat</h2>
+      <a href="/ops">Ops Console →</a>
+    </header>
+    <div class="card">
+      <div class="row">
+        <input id="awb" value="DLVS7849D29E" placeholder="AWB" />
+        <input id="brand" value="Wakefit" placeholder="Brand" />
+        <select id="reason">
+          <option value="ADDRESS_ISSUE">ADDRESS_ISSUE</option>
+          <option value="CUSTOMER_NOT_REACHABLE">CUSTOMER_NOT_REACHABLE</option>
+          <option value="COD_NOT_READY">COD_NOT_READY</option>
+          <option value="CUSTOMER_REFUSED">CUSTOMER_REFUSED</option>
+          <option value="FUTURE_DELIVERY_REQUESTED">FUTURE_DELIVERY_REQUESTED</option>
+        </select>
+        <button onclick="startChat()">Start Chat</button>
+      </div>
+    </div>
+    <div class="card">
+      <div id="chat" class="chat"></div>
+      <div class="row" style="margin-top:10px;">
+        <input id="msg" style="flex:1;" placeholder="Type customer reply..." onkeydown="if(event.key==='Enter')sendMsg()" />
+        <button onclick="sendMsg()">Send</button>
+      </div>
+    </div>
+  </div>
+  <script>
+    let convId = null;
+    function addBubble(sender, text) {
+      const div = document.createElement('div');
+      div.className = 'msg ' + (sender === 'customer' ? 'customer' : 'assistant');
+      div.textContent = text;
+      const box = document.getElementById('chat');
+      box.appendChild(div);
+      box.scrollTop = box.scrollHeight;
+    }
+    async function startChat() {
+      document.getElementById('chat').innerHTML = '';
+      const res = await fetch('/api/chat/start', {
+        method:'POST', headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({ awb: awb.value, brand: brand.value, reason_code: reason.value, cod_amount_inr: 399 })
+      });
+      const data = await res.json();
+      convId = data.conversation_id;
+      (data.messages || []).forEach(m => addBubble(m.sender, m.text));
+    }
+    async function sendMsg() {
+      if (!convId) return alert('Start a chat first');
+      const t = msg.value.trim();
+      if (!t) return;
+      addBubble('customer', t);
+      msg.value = '';
+      const res = await fetch('/api/chat/' + convId + '/messages', {
+        method:'POST', headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({ text: t })
+      });
+      const data = await res.json();
+      (data.messages || []).forEach(m => addBubble('assistant', m.text));
+    }
+  </script>
+</body>
+</html>

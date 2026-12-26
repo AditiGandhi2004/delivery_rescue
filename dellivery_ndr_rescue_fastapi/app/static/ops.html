@@ -1,0 +1,372 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Dellivery NDR Rescue · Ops Console</title>
+  <style>
+    body { margin:0; font-family: system-ui, -apple-system, sans-serif; background:#0b1220; color:#e2e8f0; }
+    .topbar { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; padding:12px 18px; background:#0f172a; border-bottom:1px solid #1e293b; }
+    .btn { padding:7px 12px; border-radius:7px; border:1px solid #334155; background:#1e293b; color:#f8fafc; cursor:pointer; font-weight:600; text-decoration:none; }
+    .btn-green { background:#059669; border-color:#10b981; }
+    .btn-amber { background:#d97706; border-color:#f59e0b; color:#0b1220; }
+    .btn-active { border-color:#3b82f6; background:#1d4ed8; }
+    .kpis { display:grid; grid-template-columns: repeat(6, 1fr); gap:10px; padding:14px 18px; }
+    .kpi { background:#0f172a; border:1px solid #1e293b; border-radius:10px; padding:12px; }
+    .kpi .lbl { font-size:11px; color:#94a3b8; text-transform:uppercase; }
+    .kpi .val { font-size:24px; font-weight:700; margin-top:4px; }
+    .grid { display:grid; grid-template-columns: 1.1fr 2.2fr 1.1fr; gap:12px; padding:0 18px 18px; }
+    .panel { background:#0f172a; border:1px solid #1e293b; border-radius:10px; padding:12px; min-height:460px; }
+    .item { padding:10px; border:1px solid #1e293b; border-radius:8px; margin-bottom:8px; cursor:pointer; }
+    .item.active { border-color:#3b82f6; background:#132238; }
+    .bubble { padding:10px 12px; border-radius:10px; margin:8px 0; }
+    .b-ai { background:#065f46; margin-left:16%; }
+    .b-cu { background:#1e293b; margin-right:16%; }
+    .tl { border-left:3px solid #38bdf8; padding:6px 10px; margin-bottom:8px; background:#0b1220; border-radius:4px; font-size:12px; }
+    .toast { margin:0 18px 10px; padding:10px 14px; border-radius:8px; background:#1e293b; border:1px solid #38bdf8; font-size:13px; display:none; justify-content:space-between; align-items:center; }
+    .toast.show { display:flex; }
+    .view-section { display:none; padding:0 18px 18px; }
+    .view-section.active { display:block; }
+    table { width:100%; border-collapse:collapse; font-size:13px; }
+    th, td { text-align:left; padding:10px; border-bottom:1px solid #1e293b; }
+    th { color:#94a3b8; font-size:11px; text-transform:uppercase; }
+    .badge { padding:2px 8px; border-radius:999px; font-size:11px; font-weight:700; display:inline-block; }
+    .badge-ok { background:#065f46; color:#6ee7b7; }
+    .badge-fail { background:#7f1d1d; color:#fca5a5; }
+    .badge-warn { background:#78350f; color:#fcd34d; }
+    .card-grid { display:grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap:12px; }
+    .brand-card { background:#0b1220; border:1px solid #1e293b; border-radius:8px; padding:12px; }
+    .chip { display:inline-block; padding:2px 8px; margin:2px 4px 2px 0; border-radius:6px; background:#1e293b; font-size:11px; color:#cbd5e1; }
+    .voice-banner { display:none; padding:8px 12px; margin-bottom:8px; border-radius:8px; background:#0b1220; border:1px solid #10b981; font-size:13px; color:#a7f3d0; }
+  </style>
+</head>
+<body>
+  <div class="topbar">
+    <strong>Dellivery NDR Rescue · Ops Console</strong>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;">
+      <button id="tabQueue" class="btn btn-green" onclick="switchTab('queue')">Live Queue</button>
+      <button id="tabCalls" class="btn" onclick="showCalls()">Call Logs</button>
+      <button id="tabOutbox" class="btn" onclick="showOutbox()">TMS Outbox</button>
+      <button id="tabBrands" class="btn" onclick="showBrands()">Brand Config</button>
+      <button class="btn" onclick="pollTMS()">Poll 1 Page from TMS</button>
+      <a class="btn" href="/">← Customer Chat</a>
+    </div>
+  </div>
+
+  <div class="kpis" id="kpis"></div>
+
+  <div id="toast" class="toast">
+    <span id="toastText"></span>
+    <button class="btn" style="padding:3px 8px;font-size:11px;" onclick="document.getElementById('toast').classList.remove('show')">Dismiss</button>
+  </div>
+
+  <!-- Live Queue View -->
+  <div id="queueView">
+    <div style="padding:0 18px 10px;display:flex;gap:10px;align-items:center;">
+      <input id="q" placeholder="Search AWB / city / name..." style="padding:7px;border-radius:6px;border:1px solid #334155;background:#0f172a;color:#fff;width:220px;" oninput="loadAll()" />
+      <label style="font-size:13px;"><input type="checkbox" id="piiToggle" checked onchange="renderSelected()" /> Show PII-masked view</label>
+    </div>
+    <div class="grid">
+      <div class="panel" id="queue"></div>
+      <div class="panel">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;gap:8px;flex-wrap:wrap;">
+          <div id="convTitle">Select a shipment</div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+            <button id="voiceCallBtn" class="btn btn-green" onclick="toggleVoiceAgentCall()">Start AI Voice Call</button>
+            <button class="btn btn-amber" onclick="takeOver()">Take Over (Pause AI)</button>
+            <button class="btn" onclick="sendReminder()">Send Reminder / Handoff</button>
+          </div>
+        </div>
+        <div id="voiceBanner" class="voice-banner">
+          <span id="voiceStatus">Connecting...</span>
+        </div>
+        <div id="messages" style="height:370px;overflow-y:auto;"></div>
+      </div>
+      <div class="panel">
+        <div style="font-size:12px;color:#94a3b8;font-weight:700;margin-bottom:8px;">PER-SHIPMENT TIMELINE</div>
+        <div id="timeline"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Call Logs View -->
+  <div id="callsView" class="view-section">
+    <div class="panel" style="min-height:auto;">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+        <strong>Call Logs</strong>
+        <button class="btn" onclick="showCalls()">Refresh</button>
+      </div>
+      <div id="callsBody" style="overflow-x:auto;"></div>
+    </div>
+  </div>
+
+  <!-- TMS Outbox View -->
+  <div id="outboxView" class="view-section">
+    <div class="panel" style="min-height:auto;">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+        <strong>TMS Outbox Log</strong>
+        <button class="btn" onclick="showOutbox()">Refresh</button>
+      </div>
+      <div id="outboxBody" style="overflow-x:auto;"></div>
+    </div>
+  </div>
+
+  <!-- Brand Config View -->
+  <div id="brandsView" class="view-section">
+    <div class="panel" style="min-height:auto;">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+        <strong>Brand Configurations</strong>
+        <button class="btn" onclick="showBrands()">Refresh</button>
+      </div>
+      <div id="brandsBody"></div>
+    </div>
+  </div>
+
+  <script>
+    let allConvs = [], selectedId = null;
+    let voiceActive = false;
+    let recognition = null;
+
+    function notify(msg) {
+      document.getElementById('toastText').textContent = msg;
+      document.getElementById('toast').classList.add('show');
+    }
+
+    function switchTab(tab) {
+      document.getElementById('queueView').style.display = tab === 'queue' ? 'block' : 'none';
+      document.getElementById('callsView').classList.toggle('active', tab === 'calls');
+      document.getElementById('outboxView').classList.toggle('active', tab === 'outbox');
+      document.getElementById('brandsView').classList.toggle('active', tab === 'brands');
+      document.getElementById('tabQueue').className = tab === 'queue' ? 'btn btn-green' : 'btn';
+      document.getElementById('tabCalls').className = tab === 'calls' ? 'btn btn-active' : 'btn';
+      document.getElementById('tabOutbox').className = tab === 'outbox' ? 'btn btn-active' : 'btn';
+      document.getElementById('tabBrands').className = tab === 'brands' ? 'btn btn-active' : 'btn';
+    }
+
+    async function loadAll() {
+      const m = await (await fetch('/api/metrics')).json();
+      document.getElementById('kpis').innerHTML = [
+        ['CONTACTED', m.contacted], ['RESOLVED', m.resolved], ['RESCUED %', m.rescued_pct + '%'],
+        ['MEDIAN RESOLVE', m.median_resolve_sec + 's'], ['LLM COST / RESCUE', '₹' + m.llm_cost_per_rescue_inr],
+        ['EST. RTO SAVED', '₹' + m.est_rto_saved_inr]
+      ].map(([l,v]) => `<div class="kpi"><div class="lbl">${l}</div><div class="val">${v}</div></div>`).join('');
+      const q = document.getElementById('q').value;
+      allConvs = await (await fetch('/api/conversations?q=' + encodeURIComponent(q))).json();
+      if (!selectedId && allConvs.length) selectedId = allConvs[0].id;
+      document.getElementById('queue').innerHTML = allConvs.map(c =>
+        `<div class="item ${c.id===selectedId?'active':''}" onclick="selectedId='${c.id}';renderSelected();loadAll();">
+          <div><b>${c.awb}</b> · ₹${c.cod_amount_inr}</div>
+          <div style="font-size:12px;color:#94a3b8;">${c.brand} · ${c.city} · ${c.phone_masked}</div>
+          <div style="font-size:11px;color:#6ee7b7;margin-top:4px;">${c.status} · ${c.reason_code} · ${c.language}</div>
+        </div>`
+      ).join('') || '<div style="color:#94a3b8;">No conversations yet. Start one in Customer Chat.</div>';
+      renderSelected();
+    }
+
+    function renderSelected() {
+      const c = allConvs.find(x => x.id === selectedId);
+      if (!c) return;
+      const masked = document.getElementById('piiToggle').checked;
+      document.getElementById('convTitle').innerHTML = `<b>${c.brand} · ${c.awb}</b> (${c.phone_masked})`;
+      document.getElementById('messages').innerHTML = c.messages.map(m =>
+        `<div class="bubble ${m.sender==='customer'?'b-cu':'b-ai'}">
+          <div style="font-size:10px;opacity:0.75;">${m.sender} · ${m.language}</div>
+          <div>${masked ? m.masked_text : m.text}</div>
+        </div>`
+      ).join('');
+      document.getElementById('timeline').innerHTML = c.timeline.map(t =>
+        `<div class="tl"><b>${t.event_type}</b> (${t.source})<br/>${t.summary}</div>`
+      ).join('');
+    }
+
+    function speakText(text, lang, onDone) {
+      window.speechSynthesis.cancel();
+      const utter = new SpeechSynthesisUtterance(text);
+      utter.lang = lang === 'hi' ? 'hi-IN' : (lang === 'ta' ? 'ta-IN' : 'en-IN');
+      utter.rate = 1.0;
+      utter.onend = () => { if (onDone) onDone(); };
+      window.speechSynthesis.speak(utter);
+    }
+
+    function startListening() {
+      if (!voiceActive) return;
+      const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!SpeechRec) {
+        notify('Use Google Chrome or Edge for live microphone voice calls.');
+        stopVoiceAgentCall();
+        return;
+      }
+      const c = allConvs.find(x => x.id === selectedId);
+      recognition = new SpeechRec();
+      recognition.lang = (c && c.language === 'hi') ? 'hi-IN' : (c && c.language === 'ta' ? 'ta-IN' : 'en-IN');
+      recognition.interimResults = false;
+      recognition.maxAlternatives = 1;
+
+      document.getElementById('voiceStatus').textContent = 'Listening... speak now (e.g. "Deliver tomorrow afternoon", "YES", or "STOP")';
+
+      recognition.onresult = async (event) => {
+        const transcript = event.results[0][0].transcript;
+        document.getElementById('voiceStatus').textContent = `You said: "${transcript}" — AI thinking...`;
+
+        const res = await fetch(`/api/chat/${selectedId}/messages`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text: transcript })
+        });
+        const data = await res.json();
+        await loadAll();
+
+        const reply = (data.messages && data.messages[0]) ? data.messages[0].text : '';
+        if (reply) {
+          document.getElementById('voiceStatus').textContent = `AI speaking: "${reply}"`;
+          speakText(reply, c ? c.language : 'en', () => {
+            if (voiceActive) startListening();
+          });
+        } else if (voiceActive) {
+          startListening();
+        }
+      };
+
+      recognition.onerror = (e) => {
+        if (voiceActive && e.error !== 'aborted') {
+          document.getElementById('voiceStatus').textContent = `Mic issue (${e.error}) — retrying...`;
+          setTimeout(startListening, 800);
+        }
+      };
+
+      recognition.start();
+    }
+
+    async function toggleVoiceAgentCall() {
+      if (voiceActive) {
+        stopVoiceAgentCall();
+        return;
+      }
+      if (!selectedId) {
+        notify('Select a shipment first.');
+        return;
+      }
+      const c = allConvs.find(x => x.id === selectedId);
+      if (c && c.opted_out) {
+        notify('Customer opted out; voice call blocked.');
+        return;
+      }
+
+      voiceActive = true;
+      document.getElementById('voiceCallBtn').textContent = 'End AI Call';
+      document.getElementById('voiceCallBtn').className = 'btn btn-amber';
+      document.getElementById('voiceBanner').style.display = 'block';
+
+      // Log the call in CallLog without firing a mock DTMF action
+      await fetch('/api/calls/start', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ conversation_id: selectedId, mock_outcome: 'no_answer' })
+      });
+
+      const greeting = `Hello, this is ${c ? c.brand : 'Dellivery'} calling about your order ${c ? c.awb : ''}. Would you like to reschedule delivery, update your address, switch to prepaid, or cancel?`;
+      document.getElementById('voiceStatus').textContent = `AI speaking: "${greeting}"`;
+      speakText(greeting, c ? c.language : 'en', () => startListening());
+    }
+
+    function stopVoiceAgentCall() {
+      voiceActive = false;
+      if (recognition) { try { recognition.abort(); } catch (e) {} recognition = null; }
+      window.speechSynthesis.cancel();
+      document.getElementById('voiceCallBtn').textContent = 'Start AI Voice Call';
+      document.getElementById('voiceCallBtn').className = 'btn btn-green';
+      document.getElementById('voiceBanner').style.display = 'none';
+      loadAll();
+    }
+
+    async function takeOver() { if (!selectedId) return; await fetch('/api/conversations/'+selectedId+'/takeover',{method:'POST'}); loadAll(); }
+    async function sendReminder() { if (!selectedId) return; await fetch('/api/conversations/'+selectedId+'/reminder',{method:'POST'}); loadAll(); }
+
+    async function pollTMS() {
+      const r = await (await fetch('/api/tms/sync',{method:'POST'})).json();
+      const msg = r.note ? `TMS Sync (${r.synced} synced): ${r.note}` : `TMS Sync complete: ${r.synced ?? 0} shipment(s) synced.`;
+      notify(msg);
+      loadAll();
+    }
+
+    async function showCalls() {
+      switchTab('calls');
+      const rows = await (await fetch('/api/calls')).json();
+      if (!rows.length) {
+        document.getElementById('callsBody').innerHTML = '<div style="color:#94a3b8;">No calls logged yet.</div>';
+        return;
+      }
+      document.getElementById('callsBody').innerHTML = `
+        <table>
+          <thead><tr>
+            <th>ID</th><th>AWB</th><th>Provider</th><th>Call SID</th><th>Status</th><th>DTMF</th><th>Phone</th><th>Duration</th><th>Created</th>
+          </tr></thead>
+          <tbody>
+            ${rows.map(r => {
+              const cls = r.status === 'completed' ? 'badge-ok' : (r.status === 'no_answer' || r.status === 'failed' ? 'badge-fail' : 'badge-warn');
+              return `<tr>
+                <td>${r.id}</td>
+                <td><b>${r.awb}</b></td>
+                <td>${r.provider}</td>
+                <td style="font-family:monospace;font-size:11px;color:#94a3b8;">${r.provider_call_sid || '-'}</td>
+                <td><span class="badge ${cls}">${r.status}</span></td>
+                <td>${r.dtmf_digit || '-'}</td>
+                <td>${r.phone_masked || '-'}</td>
+                <td>${r.duration_sec}s</td>
+                <td style="font-size:12px;color:#94a3b8;">${r.created_at || '-'}</td>
+              </tr>`;
+            }).join('')}
+          </tbody>
+        </table>`;
+    }
+
+    async function showOutbox() {
+      switchTab('outbox');
+      const rows = await (await fetch('/api/outbox')).json();
+      if (!rows.length) {
+        document.getElementById('outboxBody').innerHTML = '<div style="color:#94a3b8;">No outbox entries yet.</div>';
+        return;
+      }
+      document.getElementById('outboxBody').innerHTML = `
+        <table>
+          <thead><tr>
+            <th>ID</th><th>AWB</th><th>Action</th><th>Status</th><th>HTTP</th><th>Attempts</th><th>Idempotency Key</th><th>Summary</th><th>Created</th>
+          </tr></thead>
+          <tbody>
+            ${rows.map(r => {
+              const cls = r.status === 'succeeded' || r.status === 'reconciled' ? 'badge-ok' : (r.status === 'failed' ? 'badge-fail' : 'badge-warn');
+              return `<tr>
+                <td>${r.id}</td>
+                <td><b>${r.awb}</b></td>
+                <td>${r.action}</td>
+                <td><span class="badge ${cls}">${r.status}</span></td>
+                <td>${r.http_status ?? '-'}</td>
+                <td>${r.attempts}</td>
+                <td style="font-family:monospace;font-size:11px;color:#94a3b8;">${r.idempotency_key}</td>
+                <td>${r.response_summary || '-'}</td>
+                <td style="font-size:12px;color:#94a3b8;">${r.created_at || '-'}</td>
+              </tr>`;
+            }).join('')}
+          </tbody>
+        </table>`;
+    }
+
+    async function showBrands() {
+      switchTab('brands');
+      const brands = await (await fetch('/api/brands')).json();
+      document.getElementById('brandsBody').innerHTML = `<div class="card-grid">` + brands.map(b => `
+        <div class="brand-card">
+          <div style="font-size:16px;font-weight:700;margin-bottom:4px;">${b.brand_name}</div>
+          <div style="font-size:12px;color:#94a3b8;margin-bottom:8px;">Tone: <span style="color:#e2e8f0;">${b.tone || 'neutral'}</span></div>
+          <div style="font-size:11px;color:#94a3b8;margin-bottom:4px;">ALLOWED ACTIONS</div>
+          <div style="margin-bottom:8px;">${(b.allowed_actions || []).map(a => `<span class="chip">${a}</span>`).join('')}</div>
+          <div style="font-size:11px;color:#94a3b8;margin-bottom:4px;">LANGUAGES</div>
+          <div>${(b.languages || []).map(l => `<span class="chip">${l}</span>`).join('')}</div>
+        </div>
+      `).join('') + `</div>`;
+    }
+
+    loadAll();
+  </script>
+</body>
+</html>
